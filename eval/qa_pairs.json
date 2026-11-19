@@ -1,0 +1,62 @@
+[
+  {
+    "question": "三个向量 Q、K、V 各自负责什么活儿？",
+    "expect_source": "transformer笔记.md",
+    "expect_keywords": ["Query", "Key", "Value", "注意力"],
+    "expect_points": ["Q 代表当前词想找什么信息", "K 代表可被匹配的标签", "V 才是真正携带内容"]
+  },
+  {
+    "question": "注意力分数为什么要除以 d_k 的平方根？",
+    "expect_source": "transformer笔记.md",
+    "expect_keywords": ["softmax", "饱和"],
+    "expect_points": ["点积数值过大", "推进梯度几乎为零", "饱和区"]
+  },
+  {
+    "question": "Transformer 处理长距离依赖为什么比 RNN 强？",
+    "expect_source": "transformer笔记.md",
+    "expect_keywords": ["路径", "衰减"],
+    "expect_points": ["路径长度都是 1", "并行算完", "平方增长"]
+  },
+  {
+    "question": "已经推到远端的 commit 想反悔，怎么做才安全？",
+    "expect_source": "git常用命令.md",
+    "expect_keywords": ["git revert", "历史"],
+    "expect_points": ["不要 reset 改写历史", "git revert", "相反的提交"]
+  },
+  {
+    "question": "手滑跑了 reset --hard 把本地改动弄没了，还有办法找回吗？",
+    "expect_source": "git常用命令.md",
+    "expect_keywords": ["reflog", "HEAD"],
+    "expect_points": ["git reflog", "HEAD 的全部移动轨迹", "回到那个状态"]
+  },
+  {
+    "question": "PowerShell 为什么拒绝执行 activate 脚本？",
+    "expect_source": "python开发环境笔记.md",
+    "expect_keywords": ["执行策略", ".ps1"],
+    "expect_points": ["默认接近 Restricted", "Scope CurrentUser", "RemoteSigned"]
+  },
+  {
+    "question": "明明建好了配置文件，load_dotenv 怎么就是读不到？",
+    "expect_source": "python开发环境笔记.md",
+    "expect_keywords": ["逐级", "工作目录"],
+    "expect_points": ["文件名为 .env", "逐级向上查找", "BOM"]
+  },
+  {
+    "question": "分块时相邻片段要互相重叠是图什么？",
+    "expect_source": "项目复盘-RAG笔记问答.md",
+    "expect_keywords": ["横跨", "完整"],
+    "expect_points": ["恰好横跨切割点", "半句话", "至少一个 chunk 携带完整"]
+  },
+  {
+    "question": "评测问题为什么不能照抄笔记原文？",
+    "expect_source": "项目复盘-RAG笔记问答.md",
+    "expect_keywords": ["字符串匹配", "虚高"],
+    "expect_points": ["测的其实是字符串匹配", "指标会虚高", "不同的问法"]
+  },
+  {
+    "question": "防模型瞎编的三道防线分别靠什么？",
+    "expect_source": "项目复盘-RAG笔记问答.md",
+    "expect_keywords": ["top-k", "temperature"],
+    "expect_points": ["检索：top-k 固定", "提示词：system prompt", "采样参数：temperature"]
+  }
+]
