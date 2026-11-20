@@ -21,7 +21,7 @@ def run_agent(question: str, history: list[dict] | None = None) -> str:
     for _ in range(MAX_ROUNDS):
         resp = client.chat.completions.create(
             model=MODEL, messages=messages, tools=TOOL_SCHEMAS,
-            temperature=0.1)
+            temperature=0)
         msg = resp.choices[0].message
         if not msg.tool_calls:                    # 模型给出答案
             messages.append({"role": "assistant", "content": msg.content})

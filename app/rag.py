@@ -26,7 +26,7 @@ def rag_answer(question: str, top_k: int = 3) -> str:
             f"【参考资料】\n{build_context(hits)}\n\n【问题】{question}"},
     ]
     resp = client.chat.completions.create(model=MODEL, messages=messages,
-                                          temperature=0.1)  # 低温度减少发挥
+                                          temperature=0)  # 低温度减少发挥
     return resp.choices[0].message.content
 
 if __name__ == "__main__":
