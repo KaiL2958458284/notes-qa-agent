@@ -1,7 +1,7 @@
 import json, os
 from dotenv import load_dotenv
 from openai import OpenAI
-from app.rag import SYSTEM_PROMPT, build_context
+from app.rag import SYSTEM_PROMPT, TOP_K, build_context
 from app.retrieve import retrieve
 from app.tools import TOOL_FUNCS, TOOL_SCHEMAS
 
@@ -22,9 +22,9 @@ AGENT_ADDENDUM = """
    不要出现"现在我们有了新片段""片段2 与本问题无关可忽略"这类内部工作汇报。"""
 
 def run_agent(question: str, history: list[dict] | None = None,
-              stats: dict | None = None) -> str:
+              stats: dict | None = None, top_k: int = TOP_K) -> str:
     """stats 传入空字典则回填工具调用明细，验证补检是否真的发生。"""
-    hits = retrieve(question)
+    hits = retrieve(question, top_k=top_k)
     messages = [{"role": "system", "content": SYSTEM_PROMPT + AGENT_ADDENDUM}]
     messages += history or []
     messages.append({"role": "user", "content":

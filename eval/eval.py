@@ -14,13 +14,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from app.retrieve import retrieve
-from app.rag import rag_answer, client, MODEL
+from app.rag import rag_answer, client, MODEL, TOP_K, build_context
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--mode", choices=["rag", "agent"], default="rag")
 ap.add_argument("--only", default="", help="逗号分隔题号，如 26,27；默认全量")
 ap.add_argument("--out", default="report.md", help="报告文件名，便于 A/B 留档")
+ap.add_argument("--top-k", type=int, default=0,
+                help="检索候选窗口；0=用代码默认值(3)。A/B 扩窗时传 6")
 ARGS = ap.parse_args()
+TOPK = ARGS.top_k or TOP_K      # 本次评测的实际候选窗口（A/B 唯一变量）
 
 pairs = json.loads((Path(__file__).parent / "qa_pairs.json")
                    .read_text(encoding="utf-8"))
@@ -61,21 +64,21 @@ def judge_coverage(question: str, answer: str, points: list[str]) -> int | None:
     return None
 
 
-rows, hits, ans_rows = [], 0, []      # ans_rows: 有答案题
+rows, hits, hits_k, ans_rows = [], 0, 0, []   # ans_rows: 有答案题
 refuse_rows = []
 tool_events = []
 if ARGS.mode == "agent":
     from app.agent import run_agent
 for i, p in all_pairs:
     is_refuse = bool(p.get("expect_refuse"))
-    top = retrieve(p["question"], top_k=3)
+    top = retrieve(p["question"], top_k=TOPK)
     stats: dict = {}
     if ARGS.mode == "agent":
-        answer = run_agent(p["question"], stats=stats)
+        answer = run_agent(p["question"], stats=stats, top_k=TOPK)
         if stats.get("tool_calls"):
             tool_events.append({"idx": i, "calls": stats["tool_calls"]})
     else:
-        answer = rag_answer(p["question"])
+        answer = rag_answer(p["question"], top_k=TOPK)
     row = {
         "idx": i, "question": p["question"], "answer": answer,
         "refuse": is_refuse,
@@ -88,10 +91,15 @@ for i, p in all_pairs:
         refuse_rows.append(row)
         print(f"[Q{i}] 拒答题 | 正确拒答={row['refused']} | 工具={row['tools'] or '—'}")
     else:
-        hit = any(all(kw.lower() in h["text"].lower() for kw in p["expect_keywords"])
-                  for h in top)
-        hits += hit
-        row["hit"] = hit
+        kws = [k.lower() for k in p["expect_keywords"]]
+        row["hit3"] = any(all(k in h["text"].lower() for k in kws) for h in top[:3])
+        row["hitK"] = any(all(k in h["text"].lower() for k in kws) for h in top)
+        hits += row["hit3"]            # 与 96% 基线同口径，保持可比
+        hits_k += row["hitK"]
+        # 检索捞到 ≠ 喂进模型：整节回捞后受字数熔断截断，这里实测关键词是否真进了上下文
+        ctx = build_context(top)
+        row["ctx_ok"] = all(k in ctx.lower() for k in kws) if kws else None
+        row["ctx_len"] = len(ctx)
         pts = p["expect_points"]
         row["n"] = len(pts)
         row["prefix"] = len([pt for pt in pts if pt[:4] in answer])   # 前缀粗判（对照组）
@@ -99,13 +107,18 @@ for i, p in all_pairs:
         ans_rows.append(row)
         disp = "?" if row["llm"] is None else f"{row['llm']}/{row['n']}"
         tools = f" | 工具={row['tools']}" if ARGS.mode == "agent" else ""
-        print(f"[Q{i}] hit={hit} | prefix={row['prefix']}/{row['n']} "
-              f"| llm={disp} | {row['top1']}{tools}")
+        ctxd = ("—" if row["ctx_ok"] is None
+                else f"ctx={'✓' if row['ctx_ok'] else '✗'}/{row['ctx_len']}字")
+        print(f"[Q{i}] hit@3={row['hit3']} hit@{TOPK}={row['hitK']} | {ctxd} "
+              f"| prefix={row['prefix']}/{row['n']} | llm={disp} | {row['top1']}{tools}")
     rows.append(row)
 
 n_ans = len(ans_rows)
 n_all = sum(r["n"] for r in ans_rows)
 hit3 = hits / n_ans if n_ans else 0.0
+hitK = hits_k / n_ans if n_ans else 0.0
+ctx_rows = [r for r in ans_rows if r["ctx_ok"] is not None]
+ctx_ok_n = sum(1 for r in ctx_rows if r["ctx_ok"])
 pre_ok = sum(r["prefix"] for r in ans_rows)
 judged = [r for r in ans_rows if r["llm"] is not None]
 n_judged = sum(r["n"] for r in judged)
@@ -116,9 +129,13 @@ n_search = sum(1 for e in tool_events
                if any(c["name"] == "search_notes" for c in e["calls"]))
 
 report = [
-    f"# 评估报告（模式：{ARGS.mode}）\n",
+    f"# 评估报告（模式：{ARGS.mode}｜检索候选窗口 top-{TOPK}）\n",
     f"- 样本数: {len(all_pairs)} 题（有答案 {n_ans} 题 / 要点总数 {n_all}；无答案拒答题 {n_ref} 题）",
-    f"- **检索 hit@3（仅有答案题）: {hit3:.0%}**",
+    f"- **检索 hit@3（前 3 名，与基线同口径）: {hit3:.0%}**",
+    f"- 检索 hit@{TOPK}（本次实际窗口）: {hitK:.0%}",
+    f"- **关键词真正进入上下文（实测拼接结果，含字数熔断截断）: "
+    f"{ctx_ok_n}/{len(ctx_rows)} = {ctx_ok_n / len(ctx_rows):.0%}**"
+    if ctx_rows else "- 关键词进入上下文：本题集无关键词可测",
     f"- 要点覆盖（前缀粗判）: {pre_ok}/{n_all} = "
     + (f"{pre_ok / n_all:.0%}" if n_all else "—"),
 ]
@@ -136,17 +153,19 @@ report.append(f"- 判分器差异: LLM judge 相对前缀粗判净增 {llm_ok - 
 show_tools = ARGS.mode == "agent"
 report += [
     "## 明细：有答案题\n",
-    ("| # | 问题 | hit@3 | top-1 命中 | 期望来源 | 前缀判 | LLM判 | 差值 | 补检 |"
+    ("| # | 问题 | hit@3 | hit@K | 进上下文 | top-1 命中 | 期望来源 | 前缀判 | LLM判 | 差值 | 补检 |"
      if show_tools else
-     "| # | 问题 | hit@3 | top-1 命中 | 期望来源 | 前缀判 | LLM判 | 差值 |"),
-    ("|---|------|-------|-----------|---------|--------|-------|------|------|"
+     "| # | 问题 | hit@3 | hit@K | 进上下文 | top-1 命中 | 期望来源 | 前缀判 | LLM判 | 差值 |"),
+    ("|---|------|-------|-------|---------|-----------|---------|--------|-------|------|------|"
      if show_tools else
-     "|---|------|-------|-----------|---------|--------|-------|------|"),
+     "|---|------|-------|-------|---------|-----------|---------|--------|-------|------|"),
 ]
 for r in ans_rows:
     llm_disp = "?" if r["llm"] is None else f"{r['llm']}/{r['n']}"
     diff = "—" if r["llm"] is None else f"{r['llm'] - r['prefix']:+d}"
-    line = (f"| {r['idx']} | {r['question']} | {'✅' if r['hit'] else '❌'} "
+    ctxd = "—" if r["ctx_ok"] is None else ("✅" if r["ctx_ok"] else "❌")
+    line = (f"| {r['idx']} | {r['question']} | {'✅' if r['hit3'] else '❌'} "
+            f"| {'✅' if r['hitK'] else '❌'} | {ctxd} "
             f"| {r['top1']} | {r['expect_source']} "
             f"| {r['prefix']}/{r['n']} | {llm_disp} | {diff}")
     if show_tools:
@@ -185,7 +204,9 @@ report += ["\n## 判分器说明\n",
     "\n\n".join(f"### Q{r['idx']}: {r['question']}\n\n{r['answer']}" for r in rows),
     encoding="utf-8")
 
-print(f"\n[{ARGS.mode}] hit@3 = {hit3:.0%}（{n_ans} 题/{n_all} 要点）"
+print(f"\n[{ARGS.mode}｜top-{TOPK}] hit@3 = {hit3:.0%}｜hit@{TOPK} = {hitK:.0%}"
+      f"｜关键词进入上下文 {ctx_ok_n}/{len(ctx_rows)}"
+      f"（{n_ans} 题/{n_all} 要点）"
       f"｜前缀判 {pre_ok}/{n_all}｜LLM判 {llm_ok}/{n_judged}"
       f"（净差 {llm_ok - pre_ok:+d}）｜拒答 {ref_ok}/{n_ref}"
       + (f"｜触发补检 {n_search} 题" if ARGS.mode == "agent" else "")

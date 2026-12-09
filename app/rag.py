@@ -13,7 +13,8 @@ SYSTEM_PROMPT = """你是笔记问答助手。严格规则：
 2. 每个要点后标注来源，格式：（来源：文件名 > 标题）。
 3. 若参考资料与问题无关或不足以回答，只回复："笔记中未找到相关内容"，不得编造。"""
 
-CONTEXT_CHAR_BUDGET = 3000  # 上下文字数上限
+CONTEXT_CHAR_BUDGET = 3000  # 上下文字数上限（真正的护栏，节数只是名义窗口）
+TOP_K = 3                   # 默认检索候选数；A/B 时由调用方传入更大值覆盖
 
 def build_context(hits: list[dict]) -> str:
     """把每个命中片段扩展成整节原文（同节去重合并）。"""
@@ -40,7 +41,7 @@ def build_context(hits: list[dict]) -> str:
             f"｜相关度：{h['score']}】\n{section}")
     return "\n\n".join(blocks)
 
-def rag_answer(question: str, top_k: int = 3) -> str:
+def rag_answer(question: str, top_k: int = TOP_K) -> str:
     hits = retrieve(question, top_k)
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
