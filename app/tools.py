@@ -1,6 +1,9 @@
 import ast, operator as op
 from datetime import datetime
 
+from app.retrieve import retrieve
+from app.rag import build_context
+
 _ALLOWED = {ast.Add: op.add, ast.Sub: op.sub, ast.Mult: op.mul,
             ast.Div: op.truediv, ast.Pow: op.pow, ast.Mod: op.mod,
             ast.USub: op.neg}
@@ -23,7 +26,15 @@ def calculator(expression: str) -> str:
 def get_current_time() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S %A")
 
-TOOL_FUNCS = {"calculator": calculator, "get_current_time": get_current_time}
+def search_notes(query: str, top_k: int = 3) -> str:
+    """第二跳检索：模型自己决定关键词再查一次，用于首轮资料不足时补证。"""
+    hits = retrieve(query, top_k=max(1, min(int(top_k), 8)))
+    if not hits:
+        return "没有检索到任何内容，请换一组关键词再试。"
+    return f"检索词「{query}」命中 {len(hits)} 段：\n\n{build_context(hits)}"
+
+TOOL_FUNCS = {"calculator": calculator, "get_current_time": get_current_time,
+              "search_notes": search_notes}
 
 TOOL_SCHEMAS = [{
     "type": "function",
@@ -44,5 +55,23 @@ TOOL_SCHEMAS = [{
         "name": "get_current_time",
         "description": "获取当前日期和时间。当用户问到'今天几号''现在几点'等时间问题时调用。",
         "parameters": {"type": "object", "properties": {}},
+    },
+}, {
+    "type": "function",
+    "function": {
+        "name": "search_notes",
+        "description": (
+            "在笔记库中按关键词再检索一次资料。"
+            "仅当你已经拿到的【参考资料】不足以完整回答问题时调用——"
+            "换成更具体的关键词、子话题词或另一份笔记里可能出现的措辞再查。"
+            "资料已经够用就不要调用；不要用同一批关键词重复查询。"),
+        "parameters": {
+            "type": "object",
+            "properties": {"query": {
+                "type": "string",
+                "description": "新的检索关键词，应不同于已用过的提问原句"},
+                "top_k": {"type": "integer", "description": "返回段数，1~8，默认 3"}},
+            "required": ["query"],
+        },
     },
 }]
