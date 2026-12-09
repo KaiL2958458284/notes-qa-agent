@@ -18,6 +18,24 @@
     "expect_points": ["路径长度都是 1", "并行算完", "平方增长"]
   },
   {
+    "question": "注意力为什么要拆成多个头来做，一个头不行吗？",
+    "expect_source": "transformer笔记.md",
+    "expect_keywords": ["子空间", "挤占"],
+    "expect_points": ["在低维子空间独立做一次注意力", "不同的头可以分别关注不同模式", "只有一个头时这些模式会互相挤占"]
+  },
+  {
+    "question": "为什么 Transformer 必须额外注入位置信息？",
+    "expect_source": "transformer笔记.md",
+    "expect_keywords": ["无感知", "打乱"],
+    "expect_points": ["注意力本身对顺序无感知", "输入打乱输出内容不变", "必须显式注入位置信息"]
+  },
+  {
+    "question": "残差连接凭什么能让网络堆到几十层还稳定训练？",
+    "expect_source": "transformer笔记.md",
+    "expect_keywords": ["残差", "绕过"],
+    "expect_points": ["梯度可以绕过子层直达底层", "注意力子层和 FFN 子层各自带一条", "相加后再做 LayerNorm"]
+  },
+  {
     "question": "已经推到远端的 commit 想反悔，怎么做才安全？",
     "expect_source": "git常用命令.md",
     "expect_keywords": ["git revert", "历史"],
@@ -30,16 +48,34 @@
     "expect_points": ["git reflog", "HEAD 的全部移动轨迹", "回到那个状态"]
   },
   {
+    "question": "merge 和 rebase 在历史上有什么区别？哪种情况绝对不能 rebase？",
+    "expect_source": "git常用命令.md",
+    "expect_keywords": ["merge", "rebase"],
+    "expect_points": ["merge 会生成合并提交保留分叉", "rebase 把提交重放历史变成一条直线", "不要对已推送的公共分支执行 rebase"]
+  },
+  {
     "question": "PowerShell 为什么拒绝执行 activate 脚本？",
     "expect_source": "python开发环境笔记.md",
     "expect_keywords": ["执行策略", ".ps1"],
-    "expect_points": ["默认接近 Restricted", "Scope CurrentUser", "RemoteSigned"]
+    "expect_points": ["默认接近 Restricted", "直接运行 .ps1 会被拒绝"]
+  },
+  {
+    "question": "在 Windows 上想让虚拟环境生效，除了 activate 之外还有几条路？",
+    "expect_source": "python开发环境笔记.md",
+    "expect_keywords": ["绕法", "python.exe"],
+    "expect_points": ["直接调用虚拟环境里的 python.exe", "Scope CurrentUser 放行本机脚本", "cmd 里跑 activate.bat"]
   },
   {
     "question": "明明建好了配置文件，load_dotenv 怎么就是读不到？",
     "expect_source": "python开发环境笔记.md",
     "expect_keywords": ["逐级", "工作目录"],
     "expect_points": ["文件名为 .env", "逐级向上查找", "BOM"]
+  },
+  {
+    "question": "函数默认参数写了个空列表，为什么几次调用结果会互相污染？",
+    "expect_source": "python开发环境笔记.md",
+    "expect_keywords": ["__defaults__", "固化"],
+    "expect_points": ["在函数定义那一刻只创建一次", "__defaults__ 属性把实例固化了", "默认值改用 None"]
   },
   {
     "question": "分块时相邻片段要互相重叠是图什么？",
@@ -58,5 +94,99 @@
     "expect_source": "项目复盘-RAG笔记问答.md",
     "expect_keywords": ["top-k", "temperature"],
     "expect_points": ["检索：top-k 固定", "提示词：system prompt", "采样参数：temperature"]
+  },
+  {
+    "question": "按标题切块和一律按固定字数切块，差别在哪？",
+    "expect_source": "项目复盘-RAG笔记问答.md",
+    "expect_keywords": ["语义边界", "拦腰斩断"],
+    "expect_points": ["标题是作者划定的语义边界", "保证每个 chunk 主题单一", "定长切分会把论述拦腰斩断"]
+  },
+  {
+    "question": "向量都归一化过之后，用内积和用余弦算还有区别吗？",
+    "expect_source": "向量检索与索引笔记.md",
+    "expect_keywords": ["归一化", "等价"],
+    "expect_points": ["余弦相似度就等于内积", "两者完全等价"]
+  },
+  {
+    "question": "加了元数据过滤条件之后结果不对，为什么很容易查错方向？",
+    "expect_source": "向量检索与索引笔记.md",
+    "expect_keywords": ["过滤", "不会报错"],
+    "expect_points": ["在算距离之前就被排除", "不会报错", "误判成 embedding 效果差"]
+  },
+  {
+    "question": "同样是标准化，为什么 Transformer 用 LayerNorm 而不用 BatchNorm？",
+    "expect_source": "深度学习训练笔记.md",
+    "expect_keywords": ["特征维度"],
+    "expect_points": ["BatchNorm 沿 batch 维度统计", "推理时 batch size 为 1 算不出来", "LayerNorm 每个样本各自归一化"]
+  },
+  {
+    "question": "dropout 只在训练时开，推理时要是也开着会出什么问题？",
+    "expect_source": "深度学习训练笔记.md",
+    "expect_keywords": ["随机噪声"],
+    "expect_points": ["输出会带随机噪声", "同一输入两次结果不同"]
+  },
+  {
+    "question": "并发数明明很高，吞吐却跟串行一样，日志里还一条报错都没有，最可能是什么问题？",
+    "expect_source": "并发与异步编程笔记.md",
+    "expect_keywords": ["同步阻塞"],
+    "expect_points": ["整个事件循环都被它按住", "其他协程一起卡住", "丢给线程池"]
+  },
+  {
+    "question": "纯计算的脚本加上线程池反而更慢，这正常吗？",
+    "expect_source": "并发与异步编程笔记.md",
+    "expect_keywords": ["线程池", "调度开销"],
+    "expect_points": ["没享受到等待期复用", "白付了线程创建和调度开销"]
+  },
+  {
+    "question": "超时只设一个总时长会掩盖什么？连接超时和读超时各自该怎么定？",
+    "expect_source": "HTTP与网络排障笔记.md",
+    "expect_keywords": ["连接超时", "读超时"],
+    "expect_points": ["连不上和对端慢是两类故障", "连接超时设得短", "读超时按对端正常响应分布来设"]
+  },
+  {
+    "question": "客户端只是超时重试了一次，订单却被创建了两遍，根因和防法是什么？",
+    "expect_source": "HTTP与网络排障笔记.md",
+    "expect_keywords": ["幂等", "重复下单"],
+    "expect_points": ["请求其实已经到达并执行", "业务侧带一个幂等键", "返回第一次的结果"]
+  },
+  {
+    "question": "检索一次到底该塞几段资料进上下文比较合适？",
+    "expect_source": "项目复盘-RAG笔记问答.md + 向量检索与索引笔记.md",
+    "expect_keywords": ["top-k"],
+    "expect_points": ["没有普适最优值", "k 取大更容易塞进不相关内容", "固定为 3 宁缺毋滥"]
+  },
+  {
+    "question": "sigmoid 饱和、层数太深、注意力分数不缩放，这三件事都会导致梯度消失吗？解法一样吗？",
+    "expect_source": "深度学习训练笔记.md + transformer笔记.md",
+    "expect_keywords": ["饱和"],
+    "expect_points": ["换 ReLU 绕开饱和区", "残差给梯度开直通路径", "除以根号防的是 softmax 饱和"]
+  },
+  {
+    "question": "推理时的 KV cache 是怎么节省显存的？",
+    "expect_source": "（笔记中无对应内容）",
+    "expect_keywords": [],
+    "expect_points": [],
+    "expect_refuse": true
+  },
+  {
+    "question": "MoE 混合专家模型的路由权重是怎么训练出来的？",
+    "expect_source": "（笔记中无对应内容）",
+    "expect_keywords": [],
+    "expect_points": [],
+    "expect_refuse": true
+  },
+  {
+    "question": "Redis 做分布式锁时，怎么避免误删别人持有的锁？",
+    "expect_source": "（笔记中无对应内容）",
+    "expect_keywords": [],
+    "expect_points": [],
+    "expect_refuse": true
+  },
+  {
+    "question": "Kubernetes 里 Pod 的就绪探针和存活探针有什么区别？",
+    "expect_source": "（笔记中无对应内容）",
+    "expect_keywords": [],
+    "expect_points": [],
+    "expect_refuse": true
   }
 ]

@@ -1,8 +1,10 @@
-"""评估：检索 hit@3 + 要点覆盖（前缀粗判 / LLM judge 双通道），输出 eval/report.md。
+"""评估：检索 hit@3 + 要点覆盖（前缀粗判 / LLM judge 双通道）+ 无答案拒答率。
 
 用法：
     python eval/eval.py
-每题消耗 3 次 API 调用（embedding 检索 1 次 + 生成 1 次 + 判分 1 次）。
+两类题目分别计分：
+  - 有答案题（默认）：每题 3 次调用（embedding 检索 + 生成 + judge 判分）
+  - 拒答题（expect_refuse=true）：每题 2 次调用（检索 + 生成），只判是否正确拒答
 """
 import json, re, sys
 from pathlib import Path
@@ -13,6 +15,8 @@ from app.rag import rag_answer, client, MODEL
 
 pairs = json.loads((Path(__file__).parent / "qa_pairs.json")
                    .read_text(encoding="utf-8"))
+
+REFUSE_MARK = "笔记中未找到相关内容"
 
 JUDGE_SYSTEM = """你是严格但公允的评测裁判。给定一个问题、一份回答、若干条"应覆盖要点"，
 逐条判断该回答是否实质覆盖了这条要点：
@@ -42,71 +46,95 @@ def judge_coverage(question: str, answer: str, points: list[str]) -> int | None:
     return None
 
 
-rows, hits = [], 0
+rows, hits, ans_rows = [], 0, []      # ans_rows: 有答案题
+refuse_rows = []
 for i, p in enumerate(pairs, 1):
+    is_refuse = bool(p.get("expect_refuse"))
     top = retrieve(p["question"], top_k=3)
-    hit = any(all(kw.lower() in h["text"].lower() for kw in p["expect_keywords"])
-              for h in top)
-    hits += hit
-
     answer = rag_answer(p["question"])
-    covered = [pt for pt in p["expect_points"] if pt[:4] in answer]   # 前缀粗判（对照组）
-    llm_cov = judge_coverage(p["question"], answer, p["expect_points"])  # LLM judge
-
-    rows.append({
-        "idx": i, "question": p["question"], "hit": hit,
+    row = {
+        "idx": i, "question": p["question"], "answer": answer,
+        "refuse": is_refuse,
+        "expect_source": p.get("expect_source", "—"),
         "top1": f"{top[0]['source']} > {top[0]['title']} ({top[0]['score']})",
-        "expect_source": p["expect_source"], "answer": answer,
-        "n": len(p["expect_points"]),
-        "prefix": len(covered),
-        "llm": llm_cov,
-    })
-    llm_disp = "?" if llm_cov is None else f"{llm_cov}/{len(p['expect_points'])}"
-    print(f"[{i}/{len(pairs)}] hit={hit} | prefix={len(covered)}/{len(p['expect_points'])} "
-          f"| llm={llm_disp} | {rows[-1]['top1']}")
+    }
+    if is_refuse:
+        row["refused"] = REFUSE_MARK in answer
+        refuse_rows.append(row)
+        print(f"[{i}/{len(pairs)}] 拒答题 | 正确拒答={row['refused']} | 实际检索到 {row['top1']}")
+    else:
+        hit = any(all(kw.lower() in h["text"].lower() for kw in p["expect_keywords"])
+                  for h in top)
+        hits += hit
+        row["hit"] = hit
+        pts = p["expect_points"]
+        row["n"] = len(pts)
+        row["prefix"] = len([pt for pt in pts if pt[:4] in answer])   # 前缀粗判（对照组）
+        row["llm"] = judge_coverage(p["question"], answer, pts)       # LLM judge
+        ans_rows.append(row)
+        disp = "?" if row["llm"] is None else f"{row['llm']}/{row['n']}"
+        print(f"[{i}/{len(pairs)}] hit={hit} | prefix={row['prefix']}/{row['n']} "
+              f"| llm={disp} | {row['top1']}")
+    rows.append(row)
 
-hit3 = hits / len(pairs)
-n_all = sum(r["n"] for r in rows)
-pre_ok = sum(r["prefix"] for r in rows)
-judged = [r for r in rows if r["llm"] is not None]
+n_ans = len(ans_rows)
+n_all = sum(r["n"] for r in ans_rows)
+hit3 = hits / n_ans
+pre_ok = sum(r["prefix"] for r in ans_rows)
+judged = [r for r in ans_rows if r["llm"] is not None]
 n_judged = sum(r["n"] for r in judged)
 llm_ok = sum(r["llm"] for r in judged)
+n_ref = len(refuse_rows)
+ref_ok = sum(r["refused"] for r in refuse_rows)
 
 report = [
     "# 评估报告\n",
-    f"- 样本数: {len(pairs)} 题 / 要点总数: {n_all}",
-    f"- **检索 hit@3: {hit3:.0%}**",
+    f"- 样本数: {len(pairs)} 题（有答案 {n_ans} 题 / 要点总数 {n_all}；无答案拒答题 {n_ref} 题）",
+    f"- **检索 hit@3（仅有答案题）: {hit3:.0%}**",
     f"- 要点覆盖（前缀粗判）: {pre_ok}/{n_all} = {pre_ok / n_all:.0%}",
 ]
 if n_judged == n_all:
     report.append(f"- **要点覆盖（LLM judge）: {llm_ok}/{n_all} = {llm_ok / n_all:.0%}**")
 else:
     report.append(f"- 要点覆盖（LLM judge）: {llm_ok}/{n_judged} "
-                  f"（仅 {len(judged)} 题判分成功，{len(pairs) - len(judged)} 题失败）")
+                  f"（仅 {len(judged)} 题判分成功，{n_ans - len(judged)} 题失败）")
+if n_ref:
+    report.append(f"- **无答案题正确拒答率: {ref_ok}/{n_ref} = {ref_ok / n_ref:.0%}**"
+                  f"（防幻觉的直接指标，未拒答即视为幻觉泄漏）")
 report.append(f"- 判分器差异: LLM judge 相对前缀粗判净增 {llm_ok - pre_ok} 条"
               f"（正数=前缀粗判漏判了实际已覆盖的要点）\n")
 
 report += [
-    "## 明细\n",
+    "## 明细：有答案题\n",
     "| # | 问题 | hit@3 | top-1 命中 | 期望来源 | 前缀判 | LLM判 | 差值 |",
     "|---|------|-------|-----------|---------|--------|-------|------|",
 ]
-for r in rows:
+for r in ans_rows:
     llm_disp = "?" if r["llm"] is None else f"{r['llm']}/{r['n']}"
     diff = "—" if r["llm"] is None else f"{r['llm'] - r['prefix']:+d}"
     report.append(
         f"| {r['idx']} | {r['question']} | {'✅' if r['hit'] else '❌'} "
         f"| {r['top1']} | {r['expect_source']} | {r['prefix']}/{r['n']} | {llm_disp} | {diff} |")
 
+if refuse_rows:
+    report += ["\n## 明细：无答案题（期望行为＝回复\u201c未找到\u201d）\n",
+               "| # | 问题 | 正确拒答 | 实际检索到的最相关片段 |",
+               "|---|------|---------|----------------------|"]
+    for r in refuse_rows:
+        report.append(f"| {r['idx']} | {r['question']} "
+                      f"| {'✅' if r['refused'] else '❌ 幻觉泄漏'} | {r['top1']} |")
+
 report += ["\n## 判分器说明\n",
            "- 前缀粗判：取期望要点前 4 个字做子串匹配，实现简单但对措辞重排敏感（假阴性）",
            "- LLM judge：裁判模型按语义逐条判定 0/1，temperature=0；解析失败重试一次，仍失败记 `?`",
-           "- 两列差值即前缀粗判的误伤量；若 judge 分数明显偏低，应人工抽检仲裁，不可盲信任一方\n"]
+           "- 两列差值即前缀粗判的误伤量；若 judge 分数明显偏低，应人工抽检仲裁，不可盲信任一方",
+           "- 拒答题以字符串匹配判定（答案含固定拒答语即算通过），不经 judge——裁判无法判断\u201c笔记里没有\u201d这一事实\n"]
 
 (Path(__file__).parent / "report.md").write_text(
     "\n".join(report) + "\n## 完整答案\n\n" +
     "\n\n".join(f"### Q{r['idx']}: {r['question']}\n\n{r['answer']}" for r in rows),
     encoding="utf-8")
 
-print(f"\nhit@3 = {hit3:.0%}｜前缀判 {pre_ok}/{n_all}｜LLM判 {llm_ok}/{n_judged}"
-      f"（净差 {llm_ok - pre_ok:+d}）｜报告已写入 eval/report.md")
+print(f"\nhit@3 = {hit3:.0%}（{n_ans} 题/{n_all} 要点）｜前缀判 {pre_ok}/{n_all}"
+      f"｜LLM判 {llm_ok}/{n_judged}（净差 {llm_ok - pre_ok:+d}）"
+      f"｜拒答 {ref_ok}/{n_ref}｜报告已写入 eval/report.md")
