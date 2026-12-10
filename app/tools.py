@@ -75,3 +75,8 @@ TOOL_SCHEMAS = [{
         },
     },
 }]
+
+BASE_TOOL_SCHEMAS = [
+    tool for tool in TOOL_SCHEMAS
+    if tool["function"]["name"] != "search_notes"
+]

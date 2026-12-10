@@ -3,7 +3,7 @@ from dotenv import load_dotenv
 from openai import OpenAI
 from app.rag import SYSTEM_PROMPT, TOP_K, build_context
 from app.retrieve import retrieve
-from app.tools import TOOL_FUNCS, TOOL_SCHEMAS
+from app.tools import TOOL_FUNCS, TOOL_SCHEMAS, BASE_TOOL_SCHEMAS
 
 load_dotenv()
 client = OpenAI(api_key=os.environ["OPENAI_API_KEY"],
@@ -22,17 +22,31 @@ AGENT_ADDENDUM = """
    不要出现"现在我们有了新片段""片段2 与本问题无关可忽略"这类内部工作汇报。"""
 
 def run_agent(question: str, history: list[dict] | None = None,
-              stats: dict | None = None, top_k: int = TOP_K) -> str:
+              stats: dict | None = None, top_k: int = TOP_K, enable_search_notes: bool = False) -> str:
     """stats 传入空字典则回填工具调用明细，验证补检是否真的发生。"""
     hits = retrieve(question, top_k=top_k)
-    messages = [{"role": "system", "content": SYSTEM_PROMPT + AGENT_ADDENDUM}]
+    if enable_search_notes:
+        system_prompt = SYSTEM_PROMPT + AGENT_ADDENDUM
+    else:
+        system_prompt = SYSTEM_PROMPT + """
+    当前为默认模式，仅开放 calculator 和 get_current_time。
+    不具备二次笔记检索能力。
+    如果参考资料不足以回答问题，必须按照系统规则拒答，
+    不要声称已经执行过二次检索。
+    """
+    
+    messages = [{"role": "system", "content": system_prompt}]
     messages += history or []
     messages.append({"role": "user", "content":
         f"【参考资料】\n{build_context(hits)}\n\n【问题】{question}"})
 
+    available_tools = (
+        TOOL_SCHEMAS if enable_search_notes
+        else BASE_TOOL_SCHEMAS)
+
     for _ in range(MAX_ROUNDS):
         resp = client.chat.completions.create(
-            model=MODEL, messages=messages, tools=TOOL_SCHEMAS,
+            model=MODEL, messages=messages, tools=available_tools,
             temperature=0)
         msg = resp.choices[0].message
         if not msg.tool_calls:                    # 模型给出答案

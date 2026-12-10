@@ -74,7 +74,7 @@ for i, p in all_pairs:
     top = retrieve(p["question"], top_k=TOPK)
     stats: dict = {}
     if ARGS.mode == "agent":
-        answer = run_agent(p["question"], stats=stats, top_k=TOPK)
+        answer = run_agent(p["question"], stats=stats, top_k=TOPK, enable_search_notes=True)
         if stats.get("tool_calls"):
             tool_events.append({"idx": i, "calls": stats["tool_calls"]})
     else:
